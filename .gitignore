@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# .NET
+bin/
+obj/
+
+# Build and temp files
+build/
+dist/
+*.log
+*.tmp
+
+# Secrets
+.env
+.env.*
+
+# Editors
+.vscode/
+.idea/
