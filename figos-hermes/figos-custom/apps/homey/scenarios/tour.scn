@@ -1,0 +1,53 @@
+# Homey's tour. Not set up: the USB setup prompt. Then set up (settings homey/...), the status read one device at a
+# time, the Dining light toggled, Dining + Living, the tile.
+wait 0.5
+open homey
+expect app homey
+wait 1.0
+expect text Set up over USB
+shot 01-setup
+home
+wait 0.5
+set homey/homey.host 192.168.1.50
+set homey/homey.token test-token
+set homey/homey.dining d1
+set homey/homey.living d2
+set homey/homey.kitchen d3
+set homey/homey.vacuum d4
+http reply device/d1/capability 200 data/ok.json
+http reply device/d2/capability 200 data/ok.json
+http reply device/d1 200 data/dining.json
+http reply device/d2 200 data/living.json
+http reply device/d3 200 data/kitchen.json
+http reply device/d4 200 data/vacuum.json
+console homey reload
+wait 3.0
+open homey
+wait 2.0
+expect text Dining + Living
+shot 02-homey
+drag 233 330 233 120 0.4
+wait 1.2
+shot 03-homey-end
+drag 233 120 233 330 0.4
+wait 1.2
+# Dining off
+tap 233 250
+wait 3.0
+shot 04-after-tap
+# the tile
+home
+wait 0.5
+swipe left
+wait 1.0
+swipe left
+wait 1.0
+swipe left
+wait 1.0
+swipe left
+wait 1.2
+shot 05-tile
+tap 233 220
+wait 1.5
+expect app homey
+shot 06-opened-from-tile

@@ -1,0 +1,15 @@
+[Unit]
+Description=Hermes bridge for the figOS board
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/hermes-figos-bridge
+EnvironmentFile=-%h/.config/hermes-figos-bridge/bridge.env
+ExecStart=/usr/bin/python3 %h/hermes-figos-bridge/hermes_bridge.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

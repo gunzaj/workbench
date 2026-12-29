@@ -1,0 +1,49 @@
+# Bitcoin's tour. The network is the scenario's: prices, then the block height.
+http hold
+http reply /api/v1/prices 200 data/prices.json
+http reply /api/blocks/tip/height 200 data/height.txt
+wait 0.5
+open bitcoin
+expect app bitcoin
+wait 1.0
+shot 01-updating
+http release
+wait 2.5
+expect text $97,432
+expect text Block height
+expect text 929,812
+expect no-text sat/vB
+shot 02-bitcoin
+# the blind: Refresh now, About
+tap 233 26
+wait 1.0
+shot 03-blind
+swipe back
+wait 1.0
+# Refresh (the EdgeButton)
+tap 233 440
+wait 2.5
+expect text $97,432
+shot 04-refreshed
+# out of date: "--", never the old value
+console bitcoin age 700
+wait 1.0
+expect text Out of date
+shot 05-stale
+console bitcoin refresh
+wait 2.5
+# the tile
+home
+wait 0.5
+swipe left
+wait 1.0
+swipe left
+wait 1.0
+swipe left
+wait 1.2
+shot 06-tile
+expect text Block 929,812
+expect no-text sat/vB
+tap 233 220
+wait 1.5
+expect app bitcoin
