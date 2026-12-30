@@ -1,8 +1,7 @@
 diff --git a/components/figos/core/place.c b/components/figos/core/place.c
-index eace1a9..2d5d9fb 100644
 --- a/components/figos/core/place.c
 +++ b/components/figos/core/place.c
-@@ -20,6 +20,9 @@ static const fig_place_t CITIES[] = {
+@@ -20,6 +20,9 @@
      { "Berlin", 52.5200f, 13.4050f },
      { "Tokyo", 35.6762f, 139.6503f },
      { "Sydney", -33.8688f, 151.2093f },
@@ -12,8 +11,165 @@ index eace1a9..2d5d9fb 100644
  };
  #define NC (int)(sizeof CITIES / sizeof CITIES[0])
  
+diff --git a/components/figos/sys/face.c b/components/figos/sys/face.c
+--- a/components/figos/sys/face.c
++++ b/components/figos/sys/face.c
+@@ -623,7 +623,7 @@
+ static const float SZ_RANGED[] = { 30, 28, 26, 24, 22, 20, 18, 16 };
+ static const float SZ_SHORT_ICON[] = { 28, 26, 24, 22, 20 };
+ static const float SZ_SHORT[] = { 30, 28, 26, 24, 22, 20 };
+-static const float SZ_SHORT_TITLED[] = { 30, 28, 26, 24 };
++static const float SZ_SHORT_TITLED[] = { 30, 28, 26, 24, 22, 20, 18, 16 };
+ static const float SZ_TITLE[] = { 20, 18 };
+ #define NSZ(a) ((int)(sizeof a / sizeof a[0]))
+ 
+@@ -683,7 +683,7 @@
+     } else if ((img || ic) && D->title[0]) {
+         if (img) D->draw_image(f, a, cx, cy - 26, 28, D->image_ctx);
+         else fig_icon(f, D->icon, cx, cy - 26, 28, FC[FC_ACCENT], a);
+-        const fig_text_layer_t *l = fit_layer(&FIG_TYPE_NUMERAL_SMALL, SZ_SHORT_TITLED, NSZ(SZ_SHORT_TITLED), txt, inner, &st);
++        const fig_text_layer_t *l = fit_layer(&FIG_TYPE_NUMERAL_SMALL, SZ_SHORT_TITLED, NSZ(SZ_SHORT_TITLED), txt, inner + 16, &st);
+         layer_c(f, a, l, &st, cx, cy + 4, ink);
+         l = fit_layer(&FIG_TYPE_TITLE_SMALL, SZ_TITLE, NSZ(SZ_TITLE), D->title, inner, &st);
+         layer_c(f, a, l, &st, cx, cy + 27, FC[FC_DIM]);
+diff --git a/components/figos/sys/fig_device.h b/components/figos/sys/fig_device.h
+--- a/components/figos/sys/fig_device.h
++++ b/components/figos/sys/fig_device.h
+@@ -16,6 +16,10 @@
+ /// locks (10, 15, 30, 60, 300; 15 by default, as Wear; 0: never, the harness's scenarios unless they set "scr.off").
+ int fig_screen_off_after(void);
+ void fig_screen_off_after_set(int s);
++/// Stay awake on USB (Settings › Display › Stay awake on USB): on, the screen-off timer doesn't run while USB power
++/// is in (the AXP2101's VBUS good, also with a full battery); off by default.
++bool fig_stay_awake_usb(void);
++void fig_stay_awake_usb_set(bool on);
+ 
+ // the power menu (power.c) and the lock (os.c), for the OS's own code
+ bool fig_power_menu_up(void);
+diff --git a/components/figos/sys/os.c b/components/figos/sys/os.c
+--- a/components/figos/sys/os.c
++++ b/components/figos/sys/os.c
+@@ -352,6 +352,47 @@
+     idleFrom = now();                                       // a new length counts from now
+ }
+ 
++// ----- Stay awake on USB (Settings › Display › Stay awake on USB; NVS "scr.usb", off by default): while the option is
++// on and USB power is in, the screen-off timer doesn't run (no dimming, no lock), whatever "Screen off after" says.
++// USB power is the AXP2101's "VBUS good" bit (board_battery's usb), which stays set when the battery is full and no
++// longer charging. Unplugged, the chosen timeout counts from the moment the cable went out. -----
++#define USB_POLL_S 1.0
++static int stayUsb = -1;              // -1: not read from NVS yet
++static int usbIn = -1;                // the last VBUS reading: -1 none yet, 0 out, 1 in
++static double usbAt = -1e9;           // when it was read
++
++bool fig_stay_awake_usb(void)
++{
++    if (stayUsb < 0) {
++        char v[4] = "";
++        stayUsb = settings_get("scr.usb", v, sizeof v) && !strcmp(v, "1") ? 1 : 0;
++    }
++    return stayUsb == 1;
++}
++void fig_stay_awake_usb_set(bool on)
++{
++    stayUsb = on ? 1 : 0;
++    settings_set("scr.usb", on ? "1" : "0");
++    idleFrom = lastInput = now();
++}
++
++static void dim(bool on);
++static bool usb_power_in(double tn)
++{
++    if (usbIn < 0 || tn - usbAt >= USB_POLL_S) {
++        bool usb = false;
++        board_battery(&usb, NULL);
++        usbAt = tn;
++        int in = usb ? 1 : 0;
++        if (usbIn == 1 && in == 0) {          // unplugged: the timeout starts now, not from an old idle start
++            idleFrom = lastInput = tn;
++            dim(false);
++        }
++        usbIn = in;
++    }
++    return usbIn == 1;
++}
++
+ bool fig__screen_dimmed(void) { return dimmed; }
+ static void dim(bool on)
+ {
+@@ -380,6 +421,7 @@
+         if (!capSaid) { capSaid = true; ESP_LOGW(TAG, "%s kept the screen on 10 min after the last touch: the timer runs again", fg->id); }
+         keep = false;
+     }
++    if (!exempt && fig_stay_awake_usb() && usb_power_in(tn)) exempt = true;   // Stay awake on USB, cable in
+     if (exempt || keep) { idleFrom = tn; dim(false); return; }
+     double idle = tn - idleFrom;
+     if (idle >= after) { ESP_LOGI(TAG, "screen off after %d s", after); lock(tn); return; }
+diff --git a/components/figos/sys/settings_app.c b/components/figos/sys/settings_app.c
+--- a/components/figos/sys/settings_app.c
++++ b/components/figos/sys/settings_app.c
+@@ -120,7 +120,7 @@
+ #define S (*Sp)
+ extern const fig_screen_t FIG_SCREEN_WIFI, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_BATTERY, FIG_SCREEN_ABOUT, FIG_SCREEN_APPS,
+                           FIG_SCREEN_LINK, FIG_SCREEN_DISPLAY;
+-static void off_after_name(char *out, size_t n, int sec) { if (sec >= 60) snprintf(out, n, "%d min", (sec / 60) % 100); else snprintf(out, n, "%d s", sec % 100); }
++static void off_after_name(char *out, size_t n, int sec) { if (sec <= 0) snprintf(out, n, "Never"); else if (sec >= 60) snprintf(out, n, "%d min", (sec / 60) % 100); else snprintf(out, n, "%d s", sec % 100); }
+ extern int link_host_count(void);
+ 
+ // The rows this board shows (fig_hw.h): Volume is Lights on a board with LEDs and no speaker; Battery only with one.
+@@ -156,7 +156,7 @@
+     char off[12];
+     off_after_name(off, sizeof off, fig_screen_off_after());
+     if (fig_screen_off_after() > 0) snprintf(S.sub[4], sizeof S.sub[4], "%d of 8 · off after %s", brightness, off);
+-    else snprintf(S.sub[4], sizeof S.sub[4], "%d of 8", brightness);
++    else snprintf(S.sub[4], sizeof S.sub[4], "%d of 8 · Always on", brightness);
+     snprintf(S.sub[5], sizeof S.sub[5], "%d%%", bat < 0 ? 0 : bat);
+     const struct { int icon; const char *label; } rows[] = { { 0 }, { FIG_ICON_WIFI, "Wi-Fi" }, { FIG_ICON_DEVICES, "Connected devices" },
+         { FIG_ICON_VOLUME, "Volume" }, { FIG_ICON_LIGHT_MODE, "Display" }, { FIG_ICON_BATTERY, "Battery" }, { FIG_ICON_PLAY, "Gestures" },
+@@ -209,10 +209,11 @@
+ 
+ // ----- Display: Brightness (the M pill as a row: it drags in place) and Screen off after (radio rows) -----
+ 
+-static const int OFF_AFTER[] = { 10, 15, 30, 60, 300 };
++static const int OFF_AFTER[] = { 10, 15, 30, 60, 300, 0 };
+ #define NOFF (int)(sizeof OFF_AFTER / sizeof OFF_AFTER[0])
+ #define ROW_PILL 2                    // the pill's row
+ #define ROW_OFF 4                     // the first radio
++#define ROW_USB (ROW_OFF + NOFF)      // Stay awake on USB (a switch row after the radios)
+ static rows_t *Dp;
+ #define Dsp (*Dp)
+ static void bright_format(float v, char *out, int n) { snprintf(out, n, "%d", (int)roundf(v * BRIGHT_STOPS)); }
+@@ -234,13 +235,16 @@
+         Dsp.b[ROW_OFF + k] = (fig_button_t){ .icon = -1, .label = Dsp.sub[ROW_OFF + k], .kind = on ? FIG_BTN_TONAL : FIG_BTN_CONTAINER,
+                                      .trailing = on ? FIG_TRAIL_RADIO_ON : FIG_TRAIL_RADIO_OFF };
+     }
++    bool usbOn = fig_stay_awake_usb();
++    Dsp.b[ROW_USB] = (fig_button_t){ .icon = -1, .label = "Stay awake on USB", .sub = "Screen stays on while plugged in",
++                                     .trailing = usbOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+ }
+ static void display_enter(void)
+ {
+     if (!Dp) Dp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+     pills_alloc();
+     if (!Dp || !Pl) return;
+-    display_fill(); rows_layout(&Dsp, ROW_OFF + NOFF);
++    display_fill(); rows_layout(&Dsp, ROW_USB + 1);
+     Pl->rowV = brightness / (float)BRIGHT_STOPS;
+     Pl->row = (fig_pill_t){ .axis = FIG_PILL_H, .size = FIG_PILL_M, .value = &Pl->rowV, .stops = BRIGHT_AT, .n = BRIGHT_STOPS,
+                             .icon = FIG_ICON_LIGHT_MODE, .format = bright_format, .changed = bright_changed, .no_fold = true, .nub = 112 };
+@@ -262,6 +266,11 @@
+ {
+     if (Pl && Pl->rowShown && fig_pill_tap(&Pl->row, x, y)) return;
+     int i = fig_list_hit(&Dsp.L, x, y);
++    if (i == ROW_USB) {
++        fig_sfx(FIG_SFX_CLICK);
++        fig_stay_awake_usb_set(!fig_stay_awake_usb());
++        return;
++    }
+     if (i < ROW_OFF || i >= ROW_OFF + NOFF) return;
+     fig_sfx(FIG_SFX_CLICK);
+     fig_screen_off_after_set(OFF_AFTER[i - ROW_OFF]);
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index 2facfbe..df1690b 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
 @@ -1,3 +1,3 @@
@@ -22,10 +178,15 @@ index 2facfbe..df1690b 100644
 -                       REQUIRES figos timer pomodoro tiles level weather tiltmaze controller notes playground lamp orbit)
 +                       REQUIRES figos timer pomodoro tiles level weather bitcoin homey hermes tiltmaze controller notes playground lamp orbit)
 diff --git a/main/main.c b/main/main.c
-index fe20079..f049bbc 100644
 --- a/main/main.c
 +++ b/main/main.c
-@@ -7,6 +7,9 @@
+@@ -2,11 +2,15 @@
+ // and Orbit (the CrowPanel's), Pomodoro, 2048, Level, Weather, Tilt Maze, Controller, Notes, and Sample UI, every component
+ // in use: 11 of the 32 an OS holds, built-in and installed).
+ // A product built on figOS has a main of its own that registers its apps as well.
++#include <string.h>
+ #include "figos.h"
+ #include "tiltmaze.h"
  #include "controller.h"
  #include "notes.h"
  #include "weather.h"
@@ -35,7 +196,24 @@ index fe20079..f049bbc 100644
  #include "level.h"
  #include "tiles.h"
  #include "pomodoro.h"
-@@ -24,6 +27,9 @@ void app_main(void)
+@@ -14,6 +18,16 @@
+ #include "playground.h"
+ #include "lamp.h"
+ #include "orbit.h"
++
++const char *fig__face_product_default(const char *face, const char *slot)
++{
++    if (!strcmp(face, "md")) {
++        if (!strcmp(slot, "l")) return "btc.price";
++        if (!strcmp(slot, "b")) return "btc.block";
++        if (!strcmp(slot, "r")) return "weather.now";
++    }
++    return NULL;
++}
+ 
+ void app_main(void)
+ {
+@@ -24,6 +38,9 @@
      fig_app_register(&TILES_APP);
      fig_app_register(&LEVEL_APP);
      fig_app_register(&WEATHER_APP);
@@ -45,3 +223,16 @@ index fe20079..f049bbc 100644
      fig_app_register(&TILTMAZE_APP);
      fig_app_register(&CONTROLLER_APP);
      fig_app_register(&NOTES_APP);
+diff --git a/tools/host/src/host.c b/tools/host/src/host.c
+--- a/tools/host/src/host.c
++++ b/tools/host/src/host.c
+@@ -285,6 +285,9 @@
+     }
+     else if (!strcmp(cmd, "frame-ms")) { extern int host_frame_ms; host_frame_ms = atoi(args); }   // frame-ms N: the loop waits N ms between frames
+                                                                                               // (a loop as slow as the board's; 0: back to 33 ms)
++    else if (!strcmp(cmd, "usb")) {               // usb on|off: USB power in or out (the AXP2101's VBUS good)
++        host_usb = !strcmp(args, "on");
++    }
+     else if (!strcmp(cmd, "battery")) {          // battery N [charging]
+         extern bool host_charging;
+         if (sscanf(args, "%d %63s", &host_battery, a) < 1) bad(line);

@@ -133,6 +133,8 @@ static void got(const fig_http_result_t *r, void *ctx)
     lastFailed = false;
     nextTry = fig_now() + REFRESH_S;
     snprintf(status, sizeof status, "Updated");
+    fig_comp_changed("btc.price");
+    fig_comp_changed("btc.block");
 }
 
 static void start_step(int s)
@@ -240,6 +242,51 @@ static void main_edge_tap(void) { fig_sfx(FIG_SFX_CLICK); refresh_now(); }
 static const fig_screen_t MAIN = { .name = "bitcoin", .app = &BITCOIN_APP, .draw = main_draw, .draw_moving = main_moving,
                                    .moving_box = main_box, .top_bar = bar_now, .edge_action = main_edge, .edge_tap = main_edge_tap };
 
+// ===== the face: btc.price and btc.block =====
+
+static void short_usd(char *b, size_t n)
+{
+    if (btc.usd >= 100000.0) snprintf(b, n, "$%.0fk", btc.usd / 1000.0);
+    else if (btc.usd >= 1000.0) snprintf(b, n, "$%.1fk", btc.usd / 1000.0);
+    else snprintf(b, n, "$%.0f", btc.usd);
+}
+
+static bool price_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    d->icon = FIG_ICON_BOLT;
+    snprintf(d->title, sizeof d->title, "BTC");
+    if (!btc.have) return false;
+    short_usd(d->text, sizeof d->text);
+    char u[16], h[16];
+    usd_text(u, sizeof u, true);
+    height_text(h, sizeof h, true);
+    snprintf(d->long_text, sizeof d->long_text, "BTC %.14s \u00b7 #%.14s", u, h);
+    snprintf(d->desc, sizeof d->desc, "Bitcoin %.14s", u);
+    d->valid_until = btc.fetchedAt + EXPIRY_S;
+    return true;
+}
+
+static bool block_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    d->icon = FIG_ICON_GRID;
+    snprintf(d->title, sizeof d->title, "BLK");
+    if (!btc.have) return false;
+    snprintf(d->text, sizeof d->text, "%ld", btc.height);
+    char h[16];
+    height_text(h, sizeof h, true);
+    snprintf(d->desc, sizeof d->desc, "Block %.14s", h);
+    d->valid_until = btc.fetchedAt + EXPIRY_S;
+    return true;
+}
+
+static const fig_comp_provider_t BTC_PRICE = { .id = "btc.price", .name = "BTC Price",
+    .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT) | FIG_COMP_T(FIG_COMP_LONG_TEXT), .get = price_get };
+static const fig_comp_provider_t BTC_BLOCK = { .id = "btc.block", .name = "Block Height",
+    .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT), .get = block_get };
+static const fig_comp_provider_t *const BTC_COMPS[] = { &BTC_PRICE, &BTC_BLOCK, NULL };
+
 // ===== the tile =====
 
 static void tile_draw(const fig_xf_t *f, float a)
@@ -281,11 +328,11 @@ static void cmd(const char *a, const char *rest)
     snprintf(buf, sizeof buf, "%s %s", a ? a : "", rest ? rest : "");
     sscanf(buf, "%11s %d", w, &n);
     if (!strcmp(w, "refresh")) refresh_now();
-    else if (!strcmp(w, "age") && btc.have) { btc.fetchedAt = fig_now() - n; nextTry = fig_now() + 3600; }
+    else if (!strcmp(w, "age") && btc.have) { btc.fetchedAt = fig_now() - n; nextTry = fig_now() + 3600; fig_comp_changed("btc.price"); fig_comp_changed("btc.block"); }
 }
 static void on_start(void) { fig_console_add("bitcoin", cmd); }
 
 const fig_app_t BITCOIN_APP = {
     .id = "bitcoin", .name = "Bitcoin", .icon = FIG_ICON_BOLT, .seed = 0xF7931A,
-    .on_start = on_start, .on_frame = on_frame, .on_open = on_open, .tile = &TILE,
+    .on_start = on_start, .on_frame = on_frame, .on_open = on_open, .tile = &TILE, .complications = BTC_COMPS,
 };

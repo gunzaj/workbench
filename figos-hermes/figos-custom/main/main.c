@@ -2,6 +2,7 @@
 // and Orbit (the CrowPanel's), Pomodoro, 2048, Level, Weather, Tilt Maze, Controller, Notes, and Sample UI, every component
 // in use: 11 of the 32 an OS holds, built-in and installed).
 // A product built on figOS has a main of its own that registers its apps as well.
+#include <string.h>
 #include "figos.h"
 #include "tiltmaze.h"
 #include "controller.h"
@@ -17,6 +18,16 @@
 #include "playground.h"
 #include "lamp.h"
 #include "orbit.h"
+
+const char *fig__face_product_default(const char *face, const char *slot)
+{
+    if (!strcmp(face, "md")) {
+        if (!strcmp(slot, "l")) return "btc.price";
+        if (!strcmp(slot, "b")) return "btc.block";
+        if (!strcmp(slot, "r")) return "weather.now";
+    }
+    return NULL;
+}
 
 void app_main(void)
 {

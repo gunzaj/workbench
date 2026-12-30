@@ -10,6 +10,8 @@ The board gets three extra apps and tiles, and Weather can use Paphos, Limassol,
 - **Bitcoin** — USD and EUR price plus the block height from `mempool.space`. No API key.
 - **Homey** — dining, living, and kitchen lights plus the Dreame vacuum, talking straight to Homey Pro on the LAN.
 - **Weather** — the usual figOS cities, plus Paphos, Limassol, and Nicosia.
+- **Watch face** — the Modular face shows Bitcoin price, Bitcoin block height, and weather by default.
+- **Always-on display** — **Stay awake on USB** keeps the screen on while plugged in and uses the normal screen timeout on battery. **Never** keeps the screen on regardless of power.
 
 <!-- Add a quick phone photo or GIF here -->
 
@@ -25,33 +27,101 @@ You need the Waveshare ESP32-S3-Touch-AMOLED-1.75C, a Chrome or Edge computer wi
 
 | Path | What it is |
 |---|---|
-| [`firmware/figos-waveshare-1.75c-custom-app.bin`](firmware/figos-waveshare-1.75c-custom-app.bin) | Prebuilt custom **app-only** firmware (3,965,648 bytes). Flash at `0x20000`. |
-| [`figos-custom/`](figos-custom/) | Custom C apps (`apps/bitcoin/`, `apps/hermes/`, `apps/homey/`), the three modified upstream files, and [`figos-upstream-b82f042.patch`](figos-custom/figos-upstream-b82f042.patch) against [figOS](https://github.com/lcoutodemos/figOS) commit `b82f042`, built with ESP-IDF v5.5.2. |
+| [`firmware/figos-waveshare-1.75c-custom-app.bin`](firmware/figos-waveshare-1.75c-custom-app.bin) | Prebuilt custom **app-only** firmware (3,966,864 bytes). Flash at `0x20000`. |
+| [`figos-custom/`](figos-custom/) | Custom C apps (`apps/bitcoin/`, `apps/hermes/`, `apps/homey/`), the modified upstream files, and [`figos-upstream-b82f042.patch`](figos-custom/figos-upstream-b82f042.patch) against [figOS](https://github.com/lcoutodemos/figOS) commit `b82f042`, built with ESP-IDF v5.5.2. |
 | [`hermes-figos-bridge/`](hermes-figos-bridge/) | Python **figOS Link** bridge for the mini PC (`hermes_bridge.py`, `figlink/`, systemd unit). |
 
 Check the firmware before you flash:
 
 ```bash
-sha256sum firmware/figos-waveshare-1.75c-custom-app.bin
+sha256sum firmware/figos-waveshare-1.75c-custom-app.bin 2>/dev/null || shasum -a 256 firmware/figos-waveshare-1.75c-custom-app.bin
 ```
 
 Expected SHA-256:
 
 ```
-1d6a28f1e7d4864deb42fbd23db835f61d5fd2e002a7efed125f8986c6d602d5
+be8f1837780a5bcf96feff76a8436defd65ddedd3daf2647924bc725ab39f1ba
 ```
 
-### Part 1: Flash the firmware
+### Part 1: Flash the firmware on a Mac
 
-This image is the app partition only. The board should already have a figOS bootloader and partition table.
+This image is the app partition only. The board should already have a figOS bootloader and partition table. If your board already runs the 30 December 2026 firmware with **Stay awake on USB**, skip to step 6.
 
-1. Download [`firmware/figos-waveshare-1.75c-custom-app.bin`](firmware/figos-waveshare-1.75c-custom-app.bin).
+1. Open [the firmware binary](firmware/figos-waveshare-1.75c-custom-app.bin) on GitHub and click the download button. Save it as `figos-waveshare-1.75c-custom-app.bin` in your **Downloads** folder.
+2. Open **Terminal** on your Mac with Spotlight (**Cmd + Space**), type `Terminal`, and press Return. Check the downloaded file:
+
+```bash
+shasum -a 256 ~/Downloads/figos-waveshare-1.75c-custom-app.bin
+```
+
+Check that the printed SHA-256 matches the expected value above before continuing.
+
+3. Create a Python environment in your home folder and install the flashing tool. If Terminal asks to install command line developer tools, install them and run these commands again. This installs the flashing tool without changing a shared Homebrew installation.
+
+```bash
+python3 -m venv ~/.esptool-venv
+~/.esptool-venv/bin/pip install esptool
+```
+
+4. Plug the Waveshare into the Mac with a data-capable USB-C cable and find its port:
+
+```bash
+ls /dev/cu.usbmodem*
+```
+
+If no port appears, hold **BOOT** while plugging in the cable, then run the command again.
+
+5. Flash the app partition. Replace `/dev/cu.usbmodemXXXX` with the port from the previous step:
+
+```bash
+~/.esptool-venv/bin/esptool.py --chip esp32s3 --port /dev/cu.usbmodemXXXX -b 460800 write_flash 0x20000 ~/Downloads/figos-waveshare-1.75c-custom-app.bin
+```
+
+Wait for 100%. If the board doesn't restart, press **RESET** or unplug and reconnect USB-C. Flashing only this partition keeps existing Wi-Fi and settings.
+
+6. Swipe down on the board and open **Settings → Display**. Scroll to the bottom past **Never** and turn on **Stay awake on USB** (it is off by default). Under **Screen off after**, choose the timeout for when the board is on battery, such as **15 s** or **30 s**. Set **Brightness** to **2** or **3** out of 8 for desk use.
+7. Open **Weather** once and select Paphos if needed. **BTC Price**, **Block Height**, and **Weather** appear on the Modular clock face by default. If you previously customized the slots, long-press the clock face and choose **Edit** to arrange them.
+
+#### Alternative: flash from Chrome or Edge
+
+1. Open [the firmware binary](firmware/figos-waveshare-1.75c-custom-app.bin) on GitHub and download it.
 2. Plug the board into USB.
-3. Open Chrome or Edge at [https://espressif.github.io/esptool-js/](https://espressif.github.io/esptool-js/).
+3. Open [ESP Web Tool](https://espressif.github.io/esptool-js/) in Chrome or Edge.
 4. Set **Baudrate** to `460800` and connect to the board.
-5. Add the `.bin` file with **Flash Address** `0x20000`.
+5. Add `figos-waveshare-1.75c-custom-app.bin` with **Flash Address** `0x20000`.
 6. Leave **Erase all** **unchecked**.
-7. Click **Program**, then **Reset**.
+7. Click **Program**, then **Reset**, and follow steps 6 and 7 above to configure the display.
+
+### Apply the saved changes to figOS source (optional)
+
+1. Clone [figOS](https://github.com/lcoutodemos/figOS) into a new folder and check out the base commit:
+
+```bash
+git clone https://github.com/lcoutodemos/figOS.git ~/figos-custom-build
+cd ~/figos-custom-build
+git checkout b82f042
+```
+
+2. Download this `workbench` repository's firmware branch into a new folder:
+
+```bash
+git clone --branch cursor/figos-hermes-workbench-f7e9 https://github.com/gunzaj/workbench.git ~/workbench-source
+```
+
+   If that branch has been removed after merging, download the default branch instead:
+
+```bash
+git clone https://github.com/gunzaj/workbench.git ~/workbench-source
+```
+
+3. Apply the saved patch and copy the custom apps:
+
+```bash
+git -C ~/figos-custom-build apply ~/workbench-source/figos-hermes/figos-custom/figos-upstream-b82f042.patch
+cp -R ~/workbench-source/figos-hermes/figos-custom/apps/. ~/figos-custom-build/apps/
+```
+
+4. Follow the [figOS getting started guide](https://github.com/lcoutodemos/figOS/blob/b82f042/docs/getting-started.md) to build with ESP-IDF v5.5.2.
 
 ### Part 2: Set up the bridge on the mini PC
 
