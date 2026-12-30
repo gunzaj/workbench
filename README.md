@@ -8,7 +8,7 @@ Small ideas start here. If one turns into a real tool worth sharing, it graduate
 
 | Project | Area | Status | Notes |
 |---|---|---|---|
-| _Nothing here yet_ | | | |
+| [figos-hermes](figos-hermes/) | Waveshare / figOS | Active | Custom 1.75C apps (Hermes, Bitcoin, Homey) and the mini PC bridge |
 
 Status is one of `Active`, `Weekend experiment` or `Archived`.
 

@@ -1,0 +1,39 @@
+# Hermes's tour. Not paired: the Link status with Pair. Then paired and connected: hold to talk, the reply.
+wait 0.5
+open hermes
+expect app hermes
+wait 1.0
+shot 01-not-paired
+home
+link host Hermes bridge|hermes-mini|hermes|Hermes bridge granted
+link up Hermes bridge
+open hermes
+wait 1.5
+shot 02-ready
+voice 0.6
+hold 233 260 1.2
+wait 0.8
+shot 03-mic-ask
+tap 305 357
+wait 0.8
+hold 233 260 1.8
+wait 1.0
+shot 03b-after-talk
+wait 1.0
+link queue Hermes bridge|hermes|hermes/reply|{"transcript":"What's the weather in Paphos tomorrow?","reply":"Tomorrow in Paphos looks sunny, around 19 degrees, with a light north-west breeze in the afternoon. A good day to be outside, though it cools off after sunset."}
+wait 1.5
+expect text Tomorrow
+shot 04-reply
+home
+wait 0.5
+swipe left
+wait 0.8
+swipe left
+wait 0.8
+swipe left
+wait 0.8
+swipe left
+wait 0.8
+swipe left
+wait 1.2
+shot 05-tiles
